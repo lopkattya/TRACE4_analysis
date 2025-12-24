@@ -1,0 +1,1290 @@
+---
+title: "New TB signatures Ultra project"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+###if (!requireNamespace("BiocManager", quietly = TRUE))
+##install.packages("BiocManager")
+##BiocManager::install("TBSignatureProfiler")
+##devtools::install_github("compbiomed/TBSignatureProfiler")
+
+if (!require("BiocManager", quietly = TRUE))
+    install.packages("BiocManager")
+
+BiocManager::install("TBSignatureProfiler")
+
+suppressPackageStartupMessages({
+  library(TBSignatureProfiler)
+  library(SummarizedExperiment)
+  library(tidyverse)
+  library(ggplot2)
+})
+
+data("TBsignatures")
+names(TBsignatures)
+
+#Before use sigantureBoxplot, run this signatureBoxplot from Arthur first
+
+signatureBoxplot=function (inputData, annotationData, signatureColNames, annotationColName, 
+                           name = "Signatures", scale = FALSE, violinPlot = FALSE, 
+                           includePoints = TRUE, notch = FALSE, rotateLabels = FALSE, 
+                           nrow = NULL, ncol = NULL, fill_colors = NULL) 
+{
+  if (methods::is(inputData, "SummarizedExperiment")) {
+    if (any(duplicated(signatureColNames))) {
+      stop("Duplicate signature column name is not supported.")
+    }
+    if (!all(signatureColNames %in% colnames(SummarizedExperiment::colData(inputData)))) {
+      stop("Signature column name not found in inputData.")
+    }
+    if (!all(annotationColName %in% colnames(SummarizedExperiment::colData(inputData)))) {
+      stop("Annotation column name not found in inputData.")
+    }
+    annotationData <- data.frame(SummarizedExperiment::colData(inputData)[, 
+                                                                          annotationColName, drop = FALSE])
+    inputData <- data.frame(SummarizedExperiment::colData(inputData)[, 
+                                                                     signatureColNames, drop = FALSE])
+  }
+  else {
+    if (ncol(annotationData) != 1) {
+      stop("annotationData must have only one column.")
+    }
+    annotationColName <- colnames(annotationData)
+  }
+  if (length(annotationColName) != 1) {
+    stop("You must specify a single annotation column name to color boxplots by.")
+  }
+  if (!is.factor(annotationData[, 1])) {
+    annotationData[, 1] <- as.factor(annotationData[, 1])
+  }
+  n <- length(levels(annotationData[, 1]))
+  if (n > 9) {
+    stop("Too many levels in the annotation data. The boxplot can contain a maximum of 9 levels")
+  }
+  if (nrow(annotationData) == nrow(inputData)) {
+    if (!all(rownames(annotationData) == rownames(inputData))) {
+      stop("Annotation data and signature data does not match.")
+    }
+  }
+  else if (nrow(annotationData) == ncol(inputData)) {
+    if (!all(rownames(annotationData) == colnames(inputData))) {
+      stop("Annotation data and signature data does not match.")
+    }
+    inputData <- t(inputData)
+  }
+  else {
+    stop("Annotation data and signature data does not match.")
+  }
+  pathwaydata <- t(inputData)
+  if (scale) {
+    pathwaydata <- t(scale(t(pathwaydata)))
+  }
+  boxplotdf <- data.frame(t(pathwaydata), Group = annotationData[, 
+                                                                 1])
+  boxplotdfm <- reshape2::melt(boxplotdf, value.name = "Score", 
+                               variable.name = "Signature", id.vars = "Group")
+  theplot <- ggplot2::ggplot(boxplotdfm, ggplot2::aes(Group, 
+                                                      Score)) + ggplot2::facet_wrap(~Signature, scales = "free", 
+                                                                                    nrow = nrow, ncol = ncol)
+  if (violinPlot) {
+    theplot <- theplot + ggplot2::geom_violin(ggplot2::aes(fill = Group)) + 
+      ggplot2::theme_classic()
+  }
+  else {
+    theplot <- theplot + ggplot2::geom_boxplot(outlier.shape = NA, 
+                                               ggplot2::aes(fill = Group), notch = notch) + 
+      ggplot2::theme_classic()
+  }
+  if (includePoints) {
+    theplot <- theplot + ggplot2::geom_point(position = ggplot2::position_jitter(width = 0.1))
+  }
+  if (rotateLabels) {
+    theplot <- theplot + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 90, 
+                                                                            hjust = 1))
+  }
+  if (is.null(fill_colors)) {
+    if (n < 3) 
+      n <- 3
+    fill_colors <- RColorBrewer::brewer.pal(n, "Set1")
+  }
+  return(theplot + ggplot2::scale_fill_manual(values = fill_colors) + 
+           ggplot2::ggtitle(name))
+}
+
+
+####  EVAN ADD 10/4/2021
+
+TBsignatures$'Zhao_NANO_6' <- c("ANKRD22","ATP1A1","BLK","CCR6","DARS2","EXOC2")
+
+# Fix Jacobsen and Sloot
+TBsignatures$'Jacobsen_3' <- c("LTF", "FCGR1A", "Rab33A")
+TBsignatures$'Sloot_HIV_2' <- c("IL-13", "AIRE")
+
+# Add/Fix RISK_4: 
+TBsignatures$'Suliman_RISK_4' <- c("GAS6","SEPT4.","CD1C","BLK")
+
+# Fix Thompson_9 and Thompson_FAIL_13: 
+TBsignatures$Thompson_FAIL_13 <- c("ATP1A1","CXorf40B","DARS2","EXOC2","EMC1","KIAA0090","KIAA0100","KIAA0564","VWA8","MAP7D3","PSMD1","SEC31A","SND1","ST3A","UCP2")
+
+### Check Nanostring coverage (10/4/2021)
+coverage<-NULL
+for (i in TBsignatures){coverage <- c(coverage,mean(i %in% rownames(ultra_data_all)))}
+names(coverage)= names(TBsignatures)
+sort(coverage, decreasing = T)
+
+### Signature list with >50% coverage on nanostring (10/4/2021)
+siglist_nano <- names(which(coverage>.5))
+
+TBsignatures_nanostring <- TBsignatures[siglist_nano]
+names(TBsignatures_nanostring)
+
+
+#Ultra manuscript - boxplots reordered based on the highest AUC to the lowest
+names(TBsignatures_nanostring) <- c("Zak_RISK_16", "Sloot_HIV_2", "Roe_3", "Sambarey_HIV_10",  "PennNich_RISK_6", "Zhao_NANO_6", "Leong_RISK_29",  "Zimmer_RES_3", "Kulkarni_HIV_2","Jacobsen_3", "Sweeney_OD_3", "Maertzdorf_4", "Suliman_RISK_4", "Darboe_RISK_11")
+
+
+
+
+#new TB signatures - TRACE STUDY VS VERY LOW - 10182022
+
+NTBsignature <- c("HM13", "IL31RA", "TAP1", "WARS", "ATP1A1", "PRSS53", "PGK1", "CD1C", "ZNRF1")
+
+#normalized counts trace study
+
+counts <- read.csv(file="counts_norma_tracestudy_101822.csv", header=T, check.names=FALSE, row.names=1)
+coldata <- read.table(file="coldata_mtbcultures_trace_101522.txt", header=T, row.names=1)
+coldata$Status= factor(coldata$Status, levels=c("Negative", "Positive"))
+counts <- counts[ ,match(rownames(coldata),colnames(counts))]
+
+ultra_data_all<- SummarizedExperiment(assays=list(counts=as.matrix(counts[1:81,])), colData = coldata)
+
+ultra_data_all <- mkAssay(ultra_data_all, log = TRUE, counts_to_CPM = TRUE)
+assays(ultra_data_all)
+
+
+##new tb signatures
+NTBsignature = list()
+NTBsignature$Ultra_1 <- c("HM13", "IL31RA", "TAP1", "WARS", "ATP1A1", "PRSS53", "CD1C", "ZNRF1")
+NTBsignature$Ultra_2 <- c("HM13", "IL31RA")
+NTBsignature$Ultra_3 <- c("HM13", "IL31RA", "TAP1")
+NTBsignature$Ultra_4 <- c("HM13", "IL31RA", "DERA")
+NTBsignature$Ultra_5 <- c("HM13", "IL31RA", "ID3")
+
+##
+TBsignatures_nanostring$Ultra_1 <- c("HM13", "IL31RA", "TAP1", "WARS", "ATP1A1", "PRSS53", "CD1C", "ZNRF1")
+TBsignatures_nanostring$Ultra_2 <- c("HM13", "IL31RA")
+TBsignatures_nanostring$Ultra_3 <- c("HM13", "IL31RA", "TAP1")
+TBsignatures_nanostring$Ultra_4 <- c("HM13", "IL31RA", "DERA")
+TBsignatures_nanostring$Ultra_5 <- c("HM13", "IL31RA", "ID3")
+
+###
+
+siglist_nano <- NTBsignature
+
+gsva_result <- runTBsigProfiler(input = ultra_data_all,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "GSVA",
+                                  combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+
+g1 <- signatureBoxplot(inputData = gsva_result,
+                     name = "Boxplots [GSVA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "Status", rotateLabels = FALSE)
+
+plot(g1)
+
+sigs <- c ("Darboe_RISK_11", "Jacobsen_3", "Kulkarni_HIV_2", "Leong_RISK_29", "Maertzdorf_4", "PennNich_RISK_6", "Roe_3", "Sambarey_HIV_10", "Sloot_HIV_2",     "Suliman_RISK_4", "Sweeney_OD_3", "Zak_RISK_16", "Zhao_NANO_6", "Zimmer_RES_3", "Ultra_1", "Ultra_2", "Ultra_3", "Ultra_4", "Ultra_5")
+
+gsva_print_results <- as.data.frame(colData(gsva_result))[, c("Status", sigs)]
+
+signa_results <- gsva_print_results
+signa_results
+write.csv(signa_results, file = "TBsignatures_scores_Tracestudy_102622.csv")
+
+##AUC table
+set.seed(0)
+tableAUC(gsva_result, 
+         annotationColName = "Status",
+         signatureColNames = names(TBsignatures_nanostring),
+         num.boot = 100,
+         pb.show = FALSE)
+
+#AUC Boxplots
+set.seed(0)
+compareBoxplots(gsva_result,
+                annotationColName = "Status",
+                signatureColNames = names(TBsignatures_nanostring),
+                pb.show = FALSE, fill.col = "darkgray",
+                rotateLabels = TRUE)
+#ROC plots
+#..ending in CI creates confidence intervals bands to compare signatures
+signatureROCplot_CI(gsva_result, 
+                 signatureColNames = names(TBsignatures_nanostring), 
+                 annotationColName = "Status")
+
+# Running Ultra#1,2,3,4,5 signatures in the controls U+C+, U-C-
+
+counts <- read.csv(file="counts_norm_U+C+_U-C-_controls_tracestudy_102622.csv", header=T, check.names=FALSE, row.names=1)
+coldata <- read.table(file="coldata_U+C+_U-C-_controls_tracestudy_102622.txt", header=T, row.names=1)
+coldata$Status= factor(coldata$Status, levels=c("U-C-", "U+C+"))
+counts <- counts[ ,match(rownames(coldata),colnames(counts))]
+
+ultra_data_all<- SummarizedExperiment(assays=list(counts=as.matrix(counts[1:81,])), colData = coldata)
+
+ultra_data_all <- mkAssay(ultra_data_all, log = TRUE, counts_to_CPM = TRUE)
+assays(ultra_data_all)
+
+##new tb signatures
+NTBsignature = list()
+NTBsignature$Ultra_1 <- c("HM13", "IL31RA", "TAP1", "WARS", "ATP1A1", "PRSS53", "CD1C", "ZNRF1")
+NTBsignature$Ultra_2 <- c("HM13", "IL31RA")
+NTBsignature$Ultra_3 <- c("HM13", "IL31RA", "TAP1")
+NTBsignature$Ultra_4 <- c("HM13", "IL31RA", "DERA")
+NTBsignature$Ultra_5 <- c("HM13", "IL31RA", "ID3")
+
+##
+TBsignatures_nanostring$Ultra_1 <- c("HM13", "IL31RA", "TAP1", "WARS", "ATP1A1", "PRSS53", "CD1C", "ZNRF1")
+TBsignatures_nanostring$Ultra_2 <- c("HM13", "IL31RA")
+TBsignatures_nanostring$Ultra_3 <- c("HM13", "IL31RA", "TAP1")
+TBsignatures_nanostring$Ultra_4 <- c("HM13", "IL31RA", "DERA")
+TBsignatures_nanostring$Ultra_5 <- c("HM13", "IL31RA", "ID3")
+
+siglist_nano <- NTBsignature
+
+gsva_result <- runTBsigProfiler(input = ultra_data_all,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "GSVA",
+                                  combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+
+g1 <- signatureBoxplot(inputData = gsva_result,
+                     name = "Boxplots [GSVA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "Status", rotateLabels = FALSE)
+##AUC table
+set.seed(0)
+tableAUC(gsva_result, 
+         annotationColName = "Status",
+         signatureColNames = names(TBsignatures_nanostring),
+         num.boot = 100,
+         pb.show = FALSE)
+
+# Evaluating the performance of the new TB signatures on culture negative and positive from trace and VL and unexposed TB donors
+
+counts <- read.csv(file="counts_norma_tracestudy_negandunexposed_110422.csv", header=T, check.names=FALSE, row.names=1)
+coldata <- read.table(file="coldata_mtbcultures_trace_negandunexposed_11422.txt", header=T, row.names=1)
+coldata$Status= factor(coldata$Status, levels=c("Healthy", "Negative_Mtb_culture", "Positive_Mtb_culture"))
+
+## COUNTS AND COLDATA FROM ONLY CULTURE POSITIVE OR NEGATIVE FROM TRACE OR VL - 120823
+
+counts <- read.csv(file="counts_norma_tracestudy_101822.csv", header=T, check.names=FALSE, row.names=1)
+coldata <- read.table(file="coldata_mtbcultures_trace_101522.txt", header=T, row.names=1)
+
+coldata$Status= factor(coldata$Status, levels=c("Negative_Mtb_culture", "Positive_Mtb_culture"))
+
+## COUNTS AND COLDATA FROM ONLY prior   tb   FROM TRACE OR VL
+
+counts <- read.csv(file="counts_norma_tracestudy_101822.csv", header=T, check.names=FALSE, row.names=1)
+coldata <- read.table(file="coldata_priorTB_trace_120122.txt", header=T, row.names=1)
+
+coldata$Status= factor(coldata$Status, levels=c("No_prior_TB", "Prior_TB"))
+
+# continue the following code for both counts and coldata - 120823
+counts <- counts[ ,match(rownames(coldata),colnames(counts))]
+
+ultra_data_all<- SummarizedExperiment(assays=list(counts=as.matrix(counts[1:81,])), colData = coldata)
+
+ultra_data_all <- mkAssay(ultra_data_all, log = TRUE, counts_to_CPM = TRUE)
+assays(ultra_data_all)
+
+## CREATING new tb signatures
+NTBsignature = list()
+#old name Ultra 1
+NTBsignature$Lopez_8 <- c("HM13", "IL31RA", "TAP1", "WARS", "ATP1A1", "PRSS53", "CD1C", "ZNRF1")
+#Old name Ultra 2
+NTBsignature$Lopez_2.1 <- c("HM13", "IL31RA")
+#Old name Ultra 3
+NTBsignature$Lopez_3.1 <- c("HM13", "IL31RA", "TAP1")
+#Old name Ultra 4
+NTBsignature$Lopez_3.2 <- c("HM13", "IL31RA", "DERA")
+#Old name Ultra 5
+NTBsignature$Lopez_3.3 <- c("HM13", "IL31RA", "ID3")
+#Old name Ultra 6
+NTBsignature$Lopez_4.1 <- c("HM13", "IL31RA", "ATP1A1", "WARS", "TAP1")
+#Old name Ultra 7
+NTBsignature$Lopez_4.2 <- c("IL31RA", "HM13", "WARS", "TAP1")
+
+## new Tb signatures - 2nd H2o running (I used set.seed(100))
+#Old name Ultra 8
+NTBsignature$Lopez_9 <- c("FUT4", "TUBGCP6", "RBBP8", "DUSP3", "KLF2", "ANKR22", "IL13", "CCR6", "SH2D1B")
+#Old name Ultra 9
+NTBsignature$Lopez_6.1 <- c("FUT4", "WARS", "IL31RA", "ZNRF1", "DARS2", "DERA")
+
+## new TB signatures - 3rd H2o running (w/o set.seed)
+#Old name Ultra 10
+NTBsignature$Lopez_4.3 <- c("CCR6", "IL31RA", "FCGR1A", "SRBD1")
+#Old name Ultra 11
+NTBsignature$Lopez_10.1<- c("CCR6", "IL31RA", "SRBD1", "GSTA4", "SLP1", "ENO3", "ZNRF1", "CCDC14", "SPSB1", "INSL3")
+#Old name Ultra 12
+NTBsignature$Lopez_10.2 <- c("TCN2", "RBBP8", "CTSA", "TAP1", "SRBD1", "IL31RA", "BATF2", "STAT1", "ANKRD22", "IFI44L")
+#Old name Ultra 13
+NTBsignature$Lopez_4.4 <- c("SRBD1", "SPSB1", "IL31RA", "WARS")
+#Old name Ultra 14
+NTBsignature$Lopez_3 <- c("ZNRF1", "IL31RA", "SRBD1")
+#Old name Ultra 15
+NTBsignature$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+
+##new signatures, TB history included in the modelling (in the variable "X" of the h2o analysis)
+
+#Old name Ultra 16
+NTBsignature$Lopez_3.4 <- c("ZNRF1", "SPSB1", "SEPT4.")
+#Old name Ultra 17
+NTBsignature$Lopez_4.5 <- c("ZNRF1", "IL31RA", "SRBD1", "MDN1")
+#Old name Ultra 18
+NTBsignature$Lopez_2.2 <- c("SPSB1", "IL31RA")
+#Old name Ultra 19
+NTBsignature$Lopez_3.5 <- c("IL31RA", "ZNFR1", "SPSB1")
+#Old name Ultra 20
+NTBsignature$Lopez_2.3 <- c("SLC3A1", "IL31RA")
+#Old name Ultra 21
+NTBsignature$Lopez_6.2 <- c("ZNRF1", "SPSB1", "IL31RA", "SLC3A1", "MDN1", "ATP1A")
+#Old name Ultra 22
+NTBsignature$Lopez_3.6 <- c("IL31RA", "WARS", "SPSB1")
+#Old name Ultra 23
+NTBsignature$Lopez_4.6 <- c("SPSB1", "SEPT4.", "ZNRF1", "SRBD1")
+#Old name Ultra 24
+NTBsignature$Lopez_5.1 <- c("ATP1A1", "IL31RA", "ZNRF1", "SERPING", "TUBGCP6")
+#Old name Ultra 25
+NTBsignature$Lopez_5.2 <- c("ZNRF1", "IL31RA")
+
+
+## ADDING NEW SIGNATURES TO THE TB SIGNATURE NANOSTRING LIST
+TBsignatures_nanostring$Lopez_8 <- c("HM13", "IL31RA", "TAP1", "WARS", "ATP1A1", "PRSS53", "CD1C", "ZNRF1")
+TBsignatures_nanostring$Lopez_2.1 <- c("HM13", "IL31RA")
+TBsignatures_nanostring$Lopez_3.1 <- c("HM13", "IL31RA", "TAP1")
+TBsignatures_nanostring$Lopez_3.2 <- c("HM13", "IL31RA", "DERA")
+TBsignatures_nanostring$Lopez_3.3 <- c("HM13", "IL31RA", "ID3")
+TBsignatures_nanostring$Lopez_4.1 <- c("HM13", "IL31RA", "ATP1A1", "WARS", "TAP1")
+TBsignatures_nanostring$Lopez_4.2 <- c("IL31RA", "HM13", "WARS", "TAP1")
+
+## new Tb signatures - 2nd H2o running (I used set.seed(100))
+
+TBsignatures_nanostring$Lopez_9 <- c("FUT4", "TUBGCP6", "RBBP8", "DUSP3", "KLF2", "ANKR22", "IL13", "CCR6", "SH2D1B")
+TBsignatures_nanostring$Lopez_6.1 <- c("FUT4", "WARS", "IL31RA", "ZNRF1", "DARS2", "DERA")
+
+# new TB signatures - 3rd H2o running (w/o set.seed)
+TBsignatures_nanostring$Lopez_4.3 <- c("CCR6", "IL31RA", "FCGR1A", "SRBD1")
+TBsignatures_nanostring$Lopez_10.1 <- c("CCR6", "IL31RA", "SRBD1", "GSTA4", "SLP1", "ENO3", "ZNRF1", "CCDC14", "SPSB1", "INSL3")
+TBsignatures_nanostring$Lopez_10.2 <-c("TCN2", "RBBP8", "CTSA", "TAP1", "SRBD1", "IL31RA", "BATF2", "STAT1", "ANKRD22", "IFI44L")
+TBsignatures_nanostring$Lopez_4.4 <- c("SRBD1", "SPSB1", "IL31RA", "WARS")
+TBsignatures_nanostring$Lopez_3 <- c("ZNRF1", "IL31RA", "SRBD1")
+TBsignatures_nanostring$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+
+### TB history included in the modelling
+
+NTBsignature$Lopez_3.4 <- c("ZNRF1", "SPSB1", "SEPT4.")
+NTBsignature$Lopez_4.5 <- c("ZNRF1", "IL31RA", "SRBD1", "MDN1")
+NTBsignature$Lopez_2.2 <- c("SPSB1", "IL31RA")
+NTBsignature$Lopez_3.5 <- c("IL31RA", "ZNFR1", "SPSB1")
+NTBsignature$Lopez_2.3 <- c("SLC3A1", "IL31RA")
+NTBsignature$Lopez_6.2 <- c("ZNRF1", "SPSB1", "IL31RA", "SLC3A1", "MDN1", "ATP1A")
+NTBsignature$Lopez_3.6 <- c("IL31RA", "WARS", "SPSB1")
+NTBsignature$Lopez_4.6 <- c("SPSB1", "SEPT4.", "ZNRF1", "SRBD1")
+NTBsignature$Lopez_5.1 <- c("ATP1A1", "IL31RA", "ZNRF1", "SERPING", "TUBGCP6")
+NTBsignature$Lopez_5.2 <- c("ZNRF1", "IL31RA")
+
+TBsignatures_nanostring$Lopez_3.4 <- c("ZNRF1", "SPSB1", "SEPT4.")
+TBsignatures_nanostring$Lopez_4.5 <- c("ZNRF1", "IL31RA", "SRBD1", "MDN1")
+TBsignatures_nanostring$Lopez_2.2 <- c("SPSB1", "IL31RA")
+TBsignatures_nanostring$Lopez_3.5 <- c("IL31RA", "ZNFR1", "SPSB1")
+TBsignatures_nanostring$Lopez_2.3 <- c("SLC3A1", "IL31RA")
+TBsignatures_nanostring$Lopez_6.2 <- c("ZNRF1", "SPSB1", "IL31RA", "SLC3A1", "MDN1", "ATP1A")
+TBsignatures_nanostring$Lopez_3.6 <- c("IL31RA", "WARS", "SPSB1")
+TBsignatures_nanostring$Lopez_4.6 <- c("SPSB1", "SEPT4.", "ZNRF1", "SRBD1")
+TBsignatures_nanostring$Lopez_5.1 <- c("ATP1A1", "IL31RA", "ZNRF1", "SERPING", "TUBGCP6")
+TBsignatures_nanostring$Lopez_5.2 <- c("ZNRF1", "IL31RA")
+
+
+### GSVA, PLAGE OR ssGSEA
+
+siglist_nano <- NTBsignature
+
+gsva_result <- runTBsigProfiler(input = ultra_data_all,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "GSVA",
+                                  combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+
+run2 <- signatureBoxplot(inputData = gsva_result,
+                     name = "Boxplot [GSVA]",
+                     signatureColNames = c("Lopez_4"),
+                     annotationColName = "Status", rotateLabels = FALSE, fill_colors = c("dodgerblue2", "red")) + geom_label(x=2.4, y=-0.6, label="AUC=0.92")+ geom_hline(yintercept = 0.274, linetype = "dashed", color = "black") + theme(legend.position = "none")
+
+plot(run2)
+print(run2)
+
+
+
+# run3 for all candidates signatures 
+
+run3 <- signatureBoxplot(inputData = gsva_result,
+                     name = "Boxplot [GSVA]",
+                     signatureColNames = c("Lopez_4"),
+                     annotationColName = "Status", rotateLabels = FALSE)
+
+plot(run3)
+print(run3)
+
+ggsave(filename = "boxplot_all_candidates.png", plot = run3, width = 20, height = 12, units = "in")
+ggsave(filename = "boxplot_all_candidates.svg", plot = run3, width = 20, height = 12, units = "in")
+
+## AUC boxplots of candidates
+set.seed(0)
+candidates <- compareBoxplots(gsva_result,
+                annotationColName = "Status",
+                signatureColNames = c("Lopez_10.1", "Lopez_3.3", "Lopez_3.2", "Lopez_9", "Lopez_8", "Lopez_6.1", "Lopez_4.1", "Lopez_4.3", "Lopez_3.1", "Lopez_2.1", "Lopez_10.2", "Lopez_4.2", "Lopez_4.4", "Lopez_4"),
+                pb.show = FALSE, fill.col = "darksalmon",
+                rotateLabels = TRUE)
+
+ggsave(filename = "aucs_candidate_gene_sets.svg", plot = candidates, width = 8, height = 6, units = "in")
+
+#export tb signatures scores
+
+gsva_print_results <- as.data.frame(colData(gsva_result))[, c("Status", names(TBsignatures_nanostring))]
+View(gsva_print_results)
+
+##save a signature scores in a csv file 
+gsva_scores <- gsva_print_results
+gsva_scores
+write.csv(gsva_scores, file = "TBSigs_trace_study.csv")
+
+# old signatures + 15 new signatures GSVA scores plot
+tiff("GSVA_newsigs_tracestudy.png", width = 15, height = 8, units = 'in', res = 300)
+run2
+dev.off()
+
+# Boxplot of lopez_4 only
+tiff("GSVA_Lopez_4_tracestudy_cutoff.png", width = 5.5, height = 5, units = 'in', res = 300)
+run2
+dev.off()
+
+#AUC table
+
+set.seed(0)
+tableAUC(gsva_result, 
+         annotationColName = "Status",
+         signatureColNames = names(TBsignatures_nanostring),
+         num.boot = 100,
+         pb.show = FALSE)
+
+#AUC Boxplots
+set.seed(0)
+compareBoxplots(gsva_result,
+                annotationColName = "Status",
+                signatureColNames = names(TBsignatures_nanostring),
+                pb.show = FALSE, fill.col = "darkgray",
+                rotateLabels = TRUE)
+
+#ROC plots
+p <-signatureROCplot_CI(gsva_result, 
+                 signatureColNames = names(TBsignatures_nanostring), 
+                 annotationColName = "Status")
+
+
+result = NULL
+scores = colData(gsva_result)$Zak_RISK_16
+min_scores = min(scores)
+max_scores = max(scores)
+
+for (i in seq(min_scores, max_scores, length = 100)){
+  cutoff=i
+  testresult = rep("Positive_Mtb_culture", ncol(gsva_result))
+  testresult[scores<=cutoff]="Negative_Mtb_culture"
+  testresult=factor(testresult)
+  Ultra <- confusionMatrix(testresult, colData(gsva_result)$Status)
+  result= rbind(result, c(cutoff=i, Ultra$byClass[1], Ultra$byClass[2]))
+}
+result
+plot(1- result[, 3], result[, 2], type="l")
+
+ressum = result[, 2] + result[, 3]
+resmax = max(ressum)
+result[which(ressum==resmax), ]
+
+##images - 
+
+#GSVA boxplots validated signatures - culture+/- among trace and VL
+tiff("GSVA_validated_sigs_tracestudy.png", width = 15, height = 7, units = 'in', res = 300)
+run2
+dev.off()
+
+#GSVA ROC plots - validated signatures - culture+/- among trace and VL
+tiff("GSVA_validated_sigs_ROC_tracestudy.png", width = 20, height = 10, units = 'in', res = 300)
+p
+dev.off()
+
+#GSVA ROC plots - Lopez_4 - culture+/- among trace and VL
+tiff("GSVA_Lopez_4_ROC_tracestudy.png", width = 8, height = 5, units = 'in', res = 300)
+p
+dev.off()
+
+#### sensitivity and specificity using ROCit
+
+knitr::opts_chunk$set(echo = TRUE)
+
+if (!requireNamespace("ROCit", quietly=TRUE))
+  install.packages("ROCit")
+
+suppressPackageStartupMessages({
+  library(magrittr)
+  library(TBSignatureProfiler)
+})
+
+ultra_data_all_new <- mkAssay(ultra_data_all, log = TRUE)
+sig_obj <- TBsignatures_nanostring
+
+gsva_result <- runTBsigProfiler(
+  input = ultra_data_all_new,
+  useAssay = "log_counts_cpm",
+  signatures = sig_obj,
+  algorithm = "GSVA",
+  combineSigAndAlgorithm = TRUE,
+  parallel.sz = 1
+)
+
+signame <- names(sig_obj)[17]
+scores <- colData(gsva_result)[, signame]
+annotationColName <- "Status"
+ref <- colData(gsva_result)[, annotationColName]
+
+all_rocit <- ROCit::rocit(scores, ref)
+rocit_table <- dplyr::tibble(Cutoff = all_rocit$Cutoff,
+              "1-Specificity (FPR)" = all_rocit$FPR,
+              "Sensitivity (TPR)" = all_rocit$TPR)
+rocit_table
+plot(all_rocit)
+
+#to get youden optima index
+saved <- plot(all_rocit, values = TRUE)
+saved
+
+#library(tidyverse)
+#library(readxl)
+#library(ROCit)
+#ROcit - to get sensitivity and specificity for TB history alone
+tb_history <- read_excel("List of participants included in the trace study Aug 2022_TBhistorydata.xlsx", sheet=1)
+summary(as.factor(tb_history$Status))
+roc_empirical <- rocit(score=tb_history$PRIORTBTX, class=tb_history$Status, negref = "0", method = "em")
+roc_empirical
+
+names(roc_empirical)
+
+rocit_table <- dplyr::tibble(Cutoff = roc_empirical$Cutoff,
+              "1-Specificity (FPR)" = roc_empirical$FPR,
+              "Sensitivity (TPR)" = roc_empirical$TPR)
+
+rocit_table
+plot(roc_empirical, YIndex = FALSE, values = FALSE, col = c(2,4), legend = F)
+
+#to get the youden Index
+saved <- plot(roc_empirical, values = TRUE, col = c(2,4))
+saved
+
+
+#ROcit - 89 samples "Trace study" - to get sensitivity and specificity for prior TB history alone
+#using 89 samples instead of 98 because we worked with 89 for h20.ai so we can compare sens/spec of Lopez_4 vs prior TB history alone
+tb_history_1 <- read_excel("list of 89 trace study for prior TB alone evaluation.xlsx", sheet=1)
+summary(as.factor(tb_history_1$Cx_status))
+
+# Binary because my outcome "culture" is positive or negative.
+roc_bin <- rocit(score=tb_history_1$Prior_TB, class=tb_history_1$Cx_status, negref = "0", method = "bin")
+roc_bin
+
+names(roc_bin)
+
+rocit_table <- dplyr::tibble(Cutoff = roc_bin$Cutoff,
+              "1-Specificity (FPR)" = roc_bin$FPR,
+              "Sensitivity (TPR)" = roc_bin$TPR)
+
+rocit_table
+
+#adding AUC to my ROC plot
+plot(roc_bin, YIndex = TRUE, values = FALSE, col = c(2,4), legend = T)
+text(x = 0.75, y=0.4, labels = "AUC = 0.53")
+
+#save a plot 
+png(file="ROC:Prior TB.png")
+plot(roc_bin, YIndex = TRUE, values = FALSE, col = c(2,4), legend = T)
+text(x = 0.75, y=0.4, labels = "AUC = 0.53")
+dev.off()
+
+#### TBSP analysis: other respiratory diseases + MTBCx + MTBCx- + unexposed donors (use this for trace paper)
+
+counts <- read.csv(file="norm_counts_pos,neg,ORD_final_052523.csv", header=T, check.names=FALSE, row.names=1)
+coldata <- read.table(file="coldata_mtbcultures_trace_ORD_052523.txt", header=T, row.names=1)
+coldata$Status= factor(coldata$Status, levels=c("MTBcultureNeg", "MTBculturePos", "Other_RespDis", "US-control"))
+
+### other respiratory diseases + MTBCx + (not used)
+
+#counts <- read.csv(file="norm_counts_pos,ORD_final_060123.csv", header=T, check.names=FALSE, row.names=1)
+#coldata <- read.table(file="coldata_mtbcultures_trace_ORD_060123.txt", header=T, row.names=1)
+#coldata$Status= factor(coldata$Status, levels=c("MTBculturePos", "Other_RespDis"))
+
+### continue with the following code for both analysis
+counts <- counts[ ,match(rownames(coldata),colnames(counts))]
+
+ultra_data_all<- SummarizedExperiment(assays=list(counts=as.matrix(counts[1:81,])), colData = coldata)
+
+ultra_data_all <- mkAssay(ultra_data_all, log = TRUE, counts_to_CPM = TRUE)
+assays(ultra_data_all)
+
+NTBsignature = list()
+#Old name Ultra 15
+NTBsignature$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+TBsignatures_nanostring$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+TBsignatures_nanostring <- TBsignatures_nanostring["Lopez_4"]
+
+
+#Select signatures that I am interested on
+TBsignatures_nanostring <- TBsignatures_nanostring[c("Lopez_4", "Zak_RISK_16", "Zhao_NANO_6", "Zimmer_RES_3", "Maertzdorf_4", "Sambarey_HIV_10", "Leong_RISK_29", "Roe_3", "Suliman_RISK_4", "Kulkarni_HIV_2", "Jacobsen_3", "Sweeney_OD_3", "PennNich_RISK_6", "Darboe_RISK_11")]
+
+
+## run TBSP
+gsva_result <- runTBsigProfiler(input = ultra_data_all,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "GSVA",
+                                  combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+##view Lopez_4 scores per sample
+gsva_print_results_2 <- as.data.frame(colData(gsva_result))[, c("Status", names(TBsignatures_nanostring))]
+View(gsva_print_results_2)
+
+#export signature scores 
+a <- gsva_print_results_2
+a
+write.csv(a, file = "TBsignatures_scores_ORD_Yingda_cohort.csv")
+
+##generate boxplots
+run20 <- signatureBoxplot(inputData = gsva_result,
+                     name = "Boxplot [GSVA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "Status", rotateLabels = FALSE, fill_colors = c("dodgerblue2", "red", "darkgrey", "bisque3"))
+
+plot(run20)
+
+tiff("GSVA_Lopez_4_OtherRD_v4.png", width = 7, height = 5, units = 'in', res = 300)
+run20
+dev.off()
+
+## image of Mtb Cx+ vs ORD
+tiff("GSVA_Lopez_4_OtherRD_MtbPos_v2.png", width = 7, height = 5, units = 'in', res = 300)
+run2
+dev.off()
+
+## UMAP from 'TBSP analysis: other respiratory diseases + MTBCx + MTBCx- + unexposed donors (use this for trace paper)'
+assay_type="log_counts_cpm"
+umap_out <- umap(t(assay(ultra_data_all,assay_type)))
+embedding <- as.data.frame(umap_out$layout)
+embedding$Status <- as.factor(ultra_data_all$Status)
+ggplot(embedding, aes(x=V1, y=V2, color=Status, label = colnames(assay(ultra_data_all,assay_type)))) + geom_point(size=3) + xlab("UMAP 1") + ylab("UMAP 2") + theme(plot.title = element_text(hjust = 0.5)) + ggtitle("UMAP Plot - Trace study")
+g <-ggplot(embedding, aes(x=V1, y=V2, color=Status, label = colnames(assay(ultra_data_all,assay_type)))) + geom_point(size=3) + xlab("UMAP 1") + ylab("UMAP 2") + theme(plot.title = element_text(hjust = 0.5)) + ggtitle("UMAP Plot - Trace study")
+
+
+
+##GSE73408 - https://pubmed.ncbi.nlm.nih.gov/26582831/
+##Blood samples from HIV-uninfected U.S. adults with active TB, pneumonia, or latent TB infection underwent whole-transcriptome microarray.
+
+###install TBSP and curatedTBData packages
+
+if (!requireNamespace("BiocManager", quietly = TRUE))
+  install.packages("BiocManager")
+BiocManager::install("TBSignatureProfiler")
+
+if (!require("BiocManager", quietly = TRUE))
+    install.packages("BiocManager")
+
+BiocManager::install("curatedTBData")
+
+###libraries
+library(curatedTBData)
+library(SummarizedExperiment)
+library(sva)
+library(TBSignatureProfiler)
+
+### summary of all the datasets included in curatedTBData
+data("DataSummary")
+View(DataSummary)
+
+### call the GSE of interest
+GSE73408 <- curatedTBData("GSE73408", dry.run = FALSE)
+### generate an object using SummarizedExp package
+sobject <- SummarizedExperiment(list(counts = GSE73408[[1]][["assay_curated"]]),
+                             colData = colData(GSE73408[[1]]))
+                             
+sobject <- mkAssay(sobject, log = TRUE, counts_to_CPM = TRUE)
+
+### add Lopez_4 to the list of TBsigantures_nanostring
+NTBsignature = list()
+NTBsignature$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+TBsignatures_nanostring$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+
+### subset Lopez_4
+TBsignatures_nanostring <- TBsignatures_nanostring["Lopez_4"]
+
+### run TBSP           
+gsva_result <- runTBsigProfiler(input = sobject,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "GSVA",
+                                  update_genes=FALSE, combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+                                  
+### generate a boxplot
+run3 <- signatureBoxplot(inputData = gsva_result,
+                     name = "Boxplots [GSVA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "TBStatus", rotateLabels = FALSE, fill_colors = c("aquamarine3", "darkgrey", "red"))
+                     
+##generate a plot
+plot(run3)
+                     
+##to get signature scores per sample
+
+gsva_print_results <- as.data.frame(colData(gsva_result))[, c("TBStatus", names(TBsignatures_nanostring))]
+View(gsva_print_results)
+
+##save a signature scores in a csv file 
+gsva_scores <- gsva_print_results
+gsva_scores
+write.csv(gsva_scores, file = "Lopez_4_scores_GSE73408_OD_dataset_053123.csv")
+
+## save a plot
+tiff("GSVA_Lopez_4_OD_GSE73408.png", width = 7, height = 5, units = 'in', res = 300)
+run3
+dev.off()
+
+### GSE73408 - Diabetes+Pneumonia excluded - GSVA scores
+
+samples_pna_diabetes <- colData(gsva_result) |> 
+    as.data.frame() |> 
+    dplyr::filter(TBStatus == "OD", DiabetesStatus == "Positive") |> 
+    row.names()
+gsva_result_no_diabetes <- gsva_result[, -which(colnames(gsva_result) %in% samples_pna_diabetes)]
+
+run6 <- signatureBoxplot(inputData = gsva_result_no_diabetes,
+                         name = "Excluding individuals with both pneumonia and diabetes - GSVA scores",
+                         signatureColNames = names(TBsignatures_nanostring),
+                         annotationColName = "TBStatus", rotateLabels = FALSE, fill_colors = c("aquamarine3", "darkgrey", "red"))
+run6
+
+tiff("GSVA_Lopez_4_OD_GSE73408_Diabetes_excluded.png", width = 7, height = 5, units = 'in', res = 300)
+run6
+dev.off()
+
+#### ssGSEA scores  - Diabetes excluded
+ssGSEA_result <- runTBsigProfiler(input = sobject,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "ssGSEA",
+                                  update_genes=FALSE, combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+
+samples_pna_diabetes <- colData(ssGSEA_result) |> 
+    as.data.frame() |> 
+    dplyr::filter(TBStatus == "OD", DiabetesStatus == "Positive") |> 
+    row.names()
+ssGSEA_result_no_diabetes <- ssGSEA_result[, -which(colnames(ssGSEA_result) %in% samples_pna_diabetes)]
+
+run7 <- signatureBoxplot(inputData = ssGSEA_result_no_diabetes,
+                         name = "Excluding individuals with both pneumonia and diabetes - ssGSEA scores",
+                         signatureColNames = names(TBsignatures_nanostring),
+                         annotationColName = "TBStatus", rotateLabels = FALSE, fill_colors = c("aquamarine3", "darkgrey", "red"))
+run7
+
+tiff("ssGSEA_Lopez_4_OD_GSE73408_Diabetes_excluded.png", width = 7, height = 5, units = 'in', res = 300)
+run7
+dev.off()
+
+### GSE73408 - PTB vs OD (diabetes excluded)
+#ssGSEA scores
+ssGSEA_result <- runTBsigProfiler(input = sobject,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "ssGSEA",
+                                  update_genes=FALSE, combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+
+samples_pna_no_diabetes <- colData(ssGSEA_result) |> 
+    as.data.frame() |> 
+    dplyr::filter(TBStatus == "OD", DiabetesStatus == "Negative") |>
+    row.names()
+samples_PTB_no_diabetes <- colData(ssGSEA_result) |> 
+    as.data.frame() |> 
+    dplyr::filter(TBStatus == "PTB", DiabetesStatus == "Negative") |>
+    row.names()
+final_dataset <- ssGSEA_result[, c(samples_pna_no_diabetes, samples_PTB_no_diabetes)]
+
+run8 <- signatureBoxplot(inputData = final_dataset,
+                         name = "Excluding individuals with diabetes in OD and PTB - ssGSEA scores",
+                         signatureColNames = names(TBsignatures_nanostring),
+                         annotationColName = "TBStatus", rotateLabels = FALSE, fill_colors = c("darkgrey", "red"))
+run8
+
+tiff("ssGSEA_Lopez_4_OD_GSE73408_PTB_OD.png", width = 7, height = 5, units = 'in', res = 300)
+run8
+dev.off()
+
+#AUC table
+set.seed(0)
+tableAUC(final_dataset, 
+         annotationColName = "TBStatus",
+         signatureColNames = names(TBsignatures_nanostring),
+         num.boot = 100,
+         pb.show = FALSE)
+         
+### GSVA scores
+gsva_result <- runTBsigProfiler(input = sobject,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "GSVA",
+                                  update_genes=FALSE, combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+
+samples_pna_no_diabetes <- colData(gsva_result) |> 
+    as.data.frame() |> 
+    dplyr::filter(TBStatus == "OD", DiabetesStatus == "Negative") |>
+    row.names()
+samples_PTB_no_diabetes <- colData(gsva_result) |> 
+    as.data.frame() |> 
+    dplyr::filter(TBStatus == "PTB", DiabetesStatus == "Negative") |>
+    row.names()
+final_dataset_gsva <- gsva_result[, c(samples_pna_no_diabetes, samples_PTB_no_diabetes)]
+
+run11 <- signatureBoxplot(inputData = final_dataset_gsva,
+                         name = "Excluding individuals with diabetes in OD and PTB - GSVA scores",
+                         signatureColNames = names(TBsignatures_nanostring),
+                         annotationColName = "TBStatus", rotateLabels = FALSE, fill_colors = c("darkgrey", "red"))
+run11
+
+tiff("GSVA_Lopez_4_GSE73408_PTB_OD.png", width = 7, height = 5, units = 'in', res = 300)
+run11
+dev.off()
+
+#AUC table
+set.seed(0)
+tableAUC(final_dataset_gsva, 
+         annotationColName = "TBStatus",
+         signatureColNames = names(TBsignatures_nanostring),
+         num.boot = 100,
+         pb.show = FALSE)
+
+## GSE101705 - https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE101705
+
+GSE101705 <- curatedTBData("GSE101705", dry.run = FALSE)
+
+### generate an object using SummarizedExp package
+sobject_2 <- SummarizedExperiment(list(counts = GSE101705[[1]][["assay_curated"]]),
+                             colData = colData(GSE101705[[1]]))
+                             
+sobject_2 <- mkAssay(sobject_2, log = TRUE, counts_to_CPM = TRUE)
+
+### add Lopez_4 to the list of TBsigantures_nanostring
+NTBsignature = list()
+NTBsignature$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+TBsignatures_nanostring$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+
+### subset Lopez_4
+TBsignatures_nanostring <- TBsignatures_nanostring["Lopez_4"]
+
+### run TBSP to get GSVA scores          
+gsva_result <- runTBsigProfiler(input = sobject_2,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "GSVA",
+                                  update_genes=FALSE, combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+                                  
+### generate a boxplot - GSVA
+
+run4 <- signatureBoxplot(inputData = gsva_result,
+                     name = "Boxplots [GSVA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "TBStatus", rotateLabels = FALSE, fill_colors = c("aquamarine3", "red"))
+                     
+##generate a plot - GSVA
+plot(run4)
+
+### AUC table
+```{r}
+
+##install package
+install.packages("pROC")
+library(pROC)
+
+#GSVA:
+set.seed(0)
+tableAUC(gsva_result, 
+         annotationColName = "TBStatus",
+         signatureColNames = names(TBsignatures_nanostring),
+         num.boot = 100,
+         pb.show = FALSE)
+
+### run TBSP to get ssGSEA scores          
+ssGSEA_result <- runTBsigProfiler(input = sobject_2,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "ssGSEA", combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+                                  
+### generate a boxplot - GSVA
+
+run5 <- signatureBoxplot(inputData = ssGSEA_result,
+                     name = "Boxplots [ssGSEA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "TBStatus", rotateLabels = FALSE, fill_colors = c("aquamarine3", "red"))
+  
+#boxplots for Robert                   
+run_sigs <- signatureBoxplot(inputData = ssGSEA_result,
+                     name = "Boxplots [ssGSEA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "TBStatus", rotateLabels = FALSE, fill_colors = c("aquamarine3", "red"))
+plot(run_sigs)
+
+##generate a plot - ssGSEA
+plot(run5)
+
+#export signature scores
+sigs <- c ("Darboe_RISK_11", "Francisco_OD_2", "Jacobsen_3", "Kaul_3", "Kulkarni_HIV_2", "Leong_RISK_29", "Maertzdorf_4", "PennNich_RISK_6", "Roe_3", "Sambarey_HIV_10", "Sloot_HIV_2", "Suliman_RISK_4", "Sweeney_OD_3", "Zak_RISK_16", "Zhao_NANO_6", "Zimmer_RES_3", "Lopez_4")
+
+ssGSEA_print_results <- as.data.frame(colData(ssGSEA_result))[, c("TBStatus", sigs)]
+
+boxplot_out <- ssGSEA_print_results
+boxplot_out
+write.csv(boxplot_out, file = "TBsignatures_scores_GSE101705.csv")
+
+### AUC table
+```{r}
+
+##install package
+install.packages("pROC")
+library(pROC)
+
+#ssGSEA:
+set.seed(0)
+tableAUC(ssGSEA_result, 
+         annotationColName = "TBStatus",
+         signatureColNames = names(TBsignatures_nanostring),
+         num.boot = 100,
+         pb.show = FALSE)
+                     
+
+## save a plot
+tiff("ssGSEA_Lopez_4_LTBI_TB_GSE101705.png", width = 7, height = 5, units = 'in', res = 300)
+run5
+dev.off()
+
+
+
+###GSE42830 - https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE42830
+
+GSE42830 <- curatedTBData("GSE42830", dry.run = FALSE)
+
+### generate an object using SummarizedExp package
+sobject_3 <- SummarizedExperiment(list(counts = GSE42830[[1]][["assay_curated"]]),
+                             colData = colData(GSE42830[[1]]))
+                             
+sobject_3 <- mkAssay(sobject_3, log = TRUE, counts_to_CPM = TRUE)
+
+### add Lopez_4 to the list of TBsigantures_nanostring
+NTBsignature = list()
+NTBsignature$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+TBsignatures_nanostring$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+
+### subset Lopez_4
+TBsignatures_nanostring <- TBsignatures_nanostring["Lopez_4"]
+
+### run TBSP to get GSVA scores          
+gsva_result <- runTBsigProfiler(input = sobject_3,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "GSVA",
+                                  update_genes=FALSE, combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+
+run5 <- signatureBoxplot(inputData = gsva_result,
+                     name = "Boxplots [GSVA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "SarcoidosisStatus", rotateLabels = FALSE, fill_colors = c("dodgerblue2", "red"))
+                     
+##generate a plot - GSVA
+plot(run5)
+
+######GSE42830: comparing SARC Positive (active) vs Negative only
+ssGSEA_result_sarc <- runTBsigProfiler(input = sobject_3,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "ssGSEA",
+                                  update_genes=FALSE, combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+
+samples_pna_no_active_sarc <- colData(ssGSEA_result_sarc) |> 
+    as.data.frame() |> 
+    dplyr::filter(TBStatus == "OD", SarcoidosisStatus == "Positive (Active)") |>
+    row.names()
+samples_pna_no_active_sarc_1 <- colData(ssGSEA_result_sarc) |> 
+    as.data.frame() |> 
+    dplyr::filter(TBStatus == "OD", SarcoidosisStatus == "Negative") |>
+    row.names()
+
+final_dataset_gsva_sarc <- ssGSEA_result_sarc[, c(samples_pna_no_active_sarc,samples_pna_no_active_sarc_1)]    
+
+###GSVA boxplot
+
+run5 <- signatureBoxplot(inputData = final_dataset_gsva_sarc,
+                     name = "Boxplots [ssGSEA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "SarcoidosisStatus", rotateLabels = FALSE, fill_colors = c("dodgerblue2", "red"))
+                     
+plot(run5)
+
+#AUC table - Sarcoidosis Status
+set.seed(0)
+tableAUC(final_dataset_gsva_sarc, 
+         annotationColName = "SarcoidosisStatus",
+         signatureColNames = names(TBsignatures_nanostring),
+         num.boot = 100,
+         pb.show = FALSE)
+
+#### GSE34608 - Sarcoidosis in adults - https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE34608
+#PENDINNNNNNGG!!!!!
+GSE34608 <- curatedTBData("GSE34608", dry.run = FALSE)
+### generate an object using SummarizedExp package
+sobject4 <- SummarizedExperiment(list(counts = GSE34608[[1]][["assay_curated"]]),
+                             colData = colData(GSE34608[[1]]))
+
+
+#code to show a table for a specific variable
+sobject4$TBStatus |> table()
+
+sobject4 <- mkAssay(sobject4, log = TRUE, counts_to_CPM = TRUE)
+
+### add Lopez_4 to the list of TBsigantures_nanostring
+NTBsignature = list()
+NTBsignature$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+TBsignatures_nanostring$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+
+### subset Lopez_4
+TBsignatures_nanostring <- TBsignatures_nanostring["Lopez_4"]
+
+### run TBSP           
+ssGSEA_result_4 <- runTBsigProfiler(input = sobject4,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "ssGSEA",
+                                  update_genes=FALSE, combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+
+run15 <- signatureBoxplot(inputData = ssGSEA_result_4,
+                     name = "Boxplots [ssGSEA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "TBStatus", rotateLabels = FALSE, fill_colors = c("aquamarine3", "darkgrey", "red"))                                  
+
+
+## OD = Sarcoidosis only
+
+samples_sarc <- colData(ssGSEA_result_4) |> 
+    as.data.frame() |> 
+    dplyr::filter(TBStatus == "OD", DiabetesStatus == "Negative") |> 
+    row.names()
+samples_sarc <- colData(ssGSEA_result_4) |> 
+    as.data.frame() |> 
+    dplyr::filter(TBStatus == "PTB", DiabetesStatus == "Negative") |> 
+    row.names()
+
+ssGSEA_result_no_diabetes_sarc_3 <- ssGSEA_result_4[, -which(colnames(ssGSEA_result_4) %in% samples_sarc)]
+
+run14 <- signatureBoxplot(inputData = ssGSEA_result_no_diabetes_sarc_3,
+                         name = "Excluding individuals with both pneumonia and diabetes",
+                         signatureColNames = names(TBsignatures_nanostring),
+                         annotationColName = "TBStatus", rotateLabels = FALSE, fill_colors = c("darkgrey", "red", "blue"))
+run10
+
+
+#R21 project
+
+##Adding 3 more TB signatures
+TBsignatures_nanostring$Leong_RISK_29_UP <- c("APOL6", "CTSA", "DERA", "FUT4", "HM13", "IL31RA", "MOB3C", "NAGA", "SLC3A1", "SPSB1", "SRBD1", "TCN2", "WARS", "ZNRF1")
+TBsignatures_nanostring$Leong_RISK_29_DOWN <- c( "ZNF419", "SH2D1B", "GSTA4", "AGAP9", "LUC7L", "CIRBP", "PRSS53", "MDN1", "SNRNP70", "SPDYE5", "CCDC14", "NEIL1", "ENO3", "CCDC78", "ZNF202")
+TBsignatures_nanostring$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+
+###
+counts <- read.csv(file="norm_counts_CX-_R21.csv", header=T, check.names=FALSE, row.names=1)
+coldata <- read.table(file="coldata_Cx-_R21.txt", header=T, row.names=1)
+coldata$Status= factor(coldata$Status, levels=c("Cx_neg","ORD", "Healthy", "Cx_pos"))
+counts <- counts[ ,match(rownames(coldata),colnames(counts))]
+
+ultra_data_all<- SummarizedExperiment(assays=list(counts=as.matrix(counts[1:81,])), colData = coldata)
+
+ultra_data_all <- mkAssay(ultra_data_all, log = TRUE, counts_to_CPM = TRUE)
+assays(ultra_data_all)
+
+
+## run TBSP
+gsva_result <- runTBsigProfiler(input = ultra_data_all,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "GSVA",
+                                  combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+##view Lopez_4 scores per sample
+gsva_print_results_3 <- as.data.frame(colData(gsva_result))[, c("Status", names(TBsignatures_nanostring))]
+View(gsva_print_results_3)
+
+#export signature scores 
+a <- gsva_print_results_3
+a
+write.csv(a, file = "TBsignatures_scores_ORD_Yingda_cohort.csv")
+write.csv(a, file = "TBsignatures_scores_r21_31samples.csv")
+write.csv(a, file = "TBsignatures_scores_r21_+31Cxneg_samples_+3sigs_031824.csv")
+
+##generate boxplots
+run_r21 <- signatureBoxplot(inputData = gsva_result,
+                     name = "Boxplots [GSVA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "Status", rotateLabels = FALSE, fill_colors = c("darkgrey", "aquamarine3", "dodgerblue2", "red"))
+
+plot(run_r21)
+
+tiff("GSVA_Lopez_4_OtherRD_v3.png", width = 7, height = 5, units = 'in', res = 300)
+run20
+dev.off()
+
+#### ORD - Jan 13, 2023 - Trace manuscript, N-036 ORD was included in the analysis.
+#R21 project
+counts <- read.csv(file="norm_counts_pos,neg,ORD_final_011224.csv", header=T, check.names=FALSE, row.names=1)
+coldata <- read.table(file="coldata_mtbcultures_trace_ORD_011224.txt", header=T, row.names=1)
+coldata$Status= factor(coldata$Status, levels=c("MTBcultureNeg", "MTBculturePos", "Other_RespDis", "US-control"))
+counts <- counts[ ,match(rownames(coldata),colnames(counts))]
+
+ultra_data_all<- SummarizedExperiment(assays=list(counts=as.matrix(counts[1:81,])), colData = coldata)
+
+ultra_data_all <- mkAssay(ultra_data_all, log = TRUE, counts_to_CPM = TRUE)
+assays(ultra_data_all)
+
+NTBsignature = list()
+#Old name Ultra 15
+NTBsignature$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+TBsignatures_nanostring$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+
+## run TBSP
+gsva_result <- runTBsigProfiler(input = ultra_data_all,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "GSVA",
+                                  combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+##view Lopez_4 scores per sample
+gsva_print_results_3 <- as.data.frame(colData(gsva_result))[, c("Status", names(TBsignatures_nanostring))]
+View(gsva_print_results_3)
+
+#export signature scores 
+a <- gsva_print_results_3
+a
+write.csv(a, file = "TBsignatures_scores_ORD_Yingda_cohort.csv")
+write.csv(a, file = "TBsignatures_scores_r21_31samples.csv")
+write.csv(a, file = "TBsignatures_scores_ORD_Yingda_cohort_plusN036.csv")
+
+##generate boxplots
+
+run_r21.1 <- signatureBoxplot(inputData = gsva_result,
+                     name = "Boxplot [GSVA]",
+                     signatureColNames = c("Lopez_4"),
+                     annotationColName = "Status", rotateLabels = FALSE, fill_colors = c("dodgerblue2", "red", "darkgrey", "bisque3"))
+
+plot(run_r21.1)
+
+tiff("GSVA_Lopez_4_OtherRD_v4_011224.png", width = 7, height = 5, units = 'in', res = 300)
+run_r21.1
+dev.off()
+
+pdf("GSVA_Lopez_4_OtherRD_v4_011224.pdf", width = 7, height = 5)
+run_r21.1
+dev.off()
+
+
+# Batch correction
+
+### call the GSE of interest
+GSE73408 <- curatedTBData("GSE73408", dry.run = FALSE)
+### generate an object using SummarizedExp package
+sobject_1 <- SummarizedExperiment(list(counts = GSE73408[[1]][["assay_curated"]]),
+                             colData = colData(GSE73408[[1]]))
+# generate a dataframe from SummarizedExp data
+if (!requireNamespace("BiocManager", quietly = TRUE))
+    install.packages("BiocManager")
+
+BiocManager::install("mia")
+library(mia)
+
+sobject_df <- meltAssay(sobject_1,
+                        assay_name = "counts")
+sobject_out <- sobject_df
+sobject_out
+write.csv(sobject_out, file = "GSE73408_raw_counts.csv")
+
+```
+
+```{r}
+#R21 - Culture negative samples - 12/4/23
+
+counts <- read.csv(file="norm_counts_r21_nega_sixHK_81p.csv", header=T, check.names=FALSE, row.names=1)
+coldata <- read.table(file="coldata_r21_cxnega.txt", header=T, row.names=1)
+coldata$Status1= factor(coldata$Status1, levels=c("Cx_neg"))
+
+counts <- counts[ ,match(rownames(coldata),colnames(counts))]
+
+ultra_data_all<- SummarizedExperiment(assays=list(counts=as.matrix(counts[1:81,])), colData = coldata)
+
+ultra_data_all <- mkAssay(ultra_data_all, log = TRUE, counts_to_CPM = TRUE)
+assays(ultra_data_all)
+
+#Adding 3 more TB signatures
+TBsignatures_nanostring$Leong_RISK_29_UP <- c("APOL6", "CTSA", "DERA", "FUT4", "HM13", "IL31RA", "MOB3C", "NAGA", "SLC3A1", "SPSB1", "SRBD1", "TCN2", "WARS", "ZNRF1")
+TBsignatures_nanostring$Leong_RISK_29_DOWN <- c( "ZNF419", "SH2D1B", "GSTA4", "AGAP9", "LUC7L", "CIRBP", "PRSS53", "MDN1", "SNRNP70", "SPDYE5", "CCDC14", "NEIL1", "ENO3", "CCDC78", "ZNF202")
+TBsignatures_nanostring$Lopez_4 <- c("ZNRF1", "IL31RA", "SRBD1", "WARS")
+
+#GSVA analysis
+
+gsva_result <- runTBsigProfiler(input = ultra_data_all,
+                                  useAssay = "log_counts_cpm",
+                                  signatures = TBsignatures_nanostring,
+                                  algorithm = "GSVA",
+                                  combineSigAndAlgorithm = TRUE,
+                                  parallel.sz = 1)
+
+#signatures
+sigs <- c("Leong_RISK_29", "Zak_RISK_16", "Sambarey_HIV_10", "Jacobsen_3", "Maertzdorf_4", "PennNich_RISK_6", "Suliman_RISK_4", "Sloot_HIV_2","Roe_3", "Sweeney_OD_3", "Zhao_NANO_6", "Darboe_RISK_11", "Lopez_4", "Leong_RISK_29_UP", "Leong_RISK_29_DOWN")
+
+#generating a data frame of sigs
+gsva_print_results <- as.data.frame(colData(gsva_result))[, c("Status1", sigs)]
+
+#export
+signa_results <- gsva_print_results
+signa_results
+write.csv(signa_results, file = "TBsignatures_scores_R21_Cx_neg_120423.csv")
+#export +3 TB signatures
+write.csv(signa_results, file = "TBsignatures_scores_R21_Cx_neg_+3sigs_031824.csv")
+
+
+run2 <- signatureBoxplot(inputData = gsva_result,
+                     name = "Boxplot [GSVA]",
+                     signatureColNames = names(TBsignatures_nanostring),
+                     annotationColName = "Status", rotateLabels = FALSE, fill_colors = c("dodgerblue2", "red")) + geom_label(x=2.4, y=-0.6, label="AUC=0.92")+ theme(legend.position = "none")
